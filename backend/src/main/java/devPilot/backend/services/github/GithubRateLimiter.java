@@ -1,0 +1,25 @@
+package devPilot.backend.services.github;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+@Component 
+public class GithubRateLimiter {
+    private final long delayMs;
+
+    public GithubRateLimiter(@Value("${app.github.api-delay-ms:50}") long delayMs) {
+        this.delayMs = Math.max(0, delayMs);
+    }
+    public void pause(){
+        if(delayMs<=0){
+            return;
+
+        }
+        try{
+            Thread.sleep(delayMs);
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interupted while rate limiting",e);
+        }
+    }
+}
