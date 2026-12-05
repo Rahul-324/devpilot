@@ -13,7 +13,7 @@ import devPilot.backend.dto.IndexStatusResponse;
 import devPilot.backend.dto.RepositoryResponse;
 import devPilot.backend.entity.Repository;
 import devPilot.backend.entity.User;
-import devPilot.backend.exceptions.NotFoundException;
+import devPilot.backend.exception.NotFoundException;
 import devPilot.backend.repository.RepositoryRepository;
 import devPilot.backend.services.github.GithubApiClient;
 

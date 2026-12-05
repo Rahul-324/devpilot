@@ -1,4 +1,3 @@
-
 package devPilot.backend.services.github;
 
 import java.nio.charset.StandardCharsets;
@@ -12,10 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-import lombok.RequiredArgsConstructor;
-
 @Service
-@RequiredArgsConstructor
 public class GithubApiClient {
 
     private static final String API_BASE = "https://api.github.com";
@@ -25,14 +21,28 @@ public class GithubApiClient {
     private static final ParameterizedTypeReference<Map<String, Object>> MAP = new ParameterizedTypeReference<>() {
     };
 
-    private final RestClient.Builder restClientBuilder;
+    /**
+     * One client with only user-independent headers. The user's token is added per
+     * request, so concurrent requests for different users never share credentials.
+     */
+    private final RestClient restClient;
 
-     public List<Map<String, Object>> listUserRepos(String accessToken) {
+    public GithubApiClient(RestClient.Builder restClientBuilder) {
+        // clone(): never mutate the shared, application-wide builder bean
+        this.restClient = restClientBuilder.clone()
+                .baseUrl(API_BASE)
+                .defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github+json")
+                .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
+                .defaultHeader(HttpHeaders.USER_AGENT, "DevPilot")
+                .build();
+    }
+
+    public List<Map<String, Object>> listUserRepos(String accessToken) {
         List<Map<String, Object>> all = new ArrayList<>();
         int page = 1;
         while (page <= 10) {
             final int currentPage = page;
-            List<Map<String, Object>> pageRepos = client(accessToken)
+            List<Map<String, Object>> pageRepos = restClient
                     .get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/user/repos")
@@ -41,6 +51,7 @@ public class GithubApiClient {
                             .queryParam("per_page", 100)
                             .queryParam("page", currentPage)
                             .build())
+                    .headers(h -> h.setBearerAuth(accessToken))
                     .retrieve()
                     .body(LIST_MAP);
             if (pageRepos == null || pageRepos.isEmpty()) {
@@ -55,18 +66,24 @@ public class GithubApiClient {
         return all;
     }
 
-      public Map<String, Object> getRepoTree(String accessToken, String owner, String repo, String branch) {
-        return client(accessToken)
+    public Map<String, Object> getRepoTree(String accessToken, String owner, String repo, String branch) {
+        return restClient
                 .get()
                 .uri("/repos/{owner}/{repo}/git/trees/{branch}?recursive=1", owner, repo, branch)
+                .headers(h -> h.setBearerAuth(accessToken))
                 .retrieve()
                 .body(MAP);
     }
 
-       public String getFileContent(String accessToken, String owner, String repo, String path) {
-        Map<String, Object> body = client(accessToken)
+    public String getFileContent(String accessToken, String owner, String repo, String path) {
+        Map<String, Object> body = restClient
                 .get()
-                .uri("/repos/{owner}/{repo}/contents/{path}", owner, repo, path)
+                // One segment per path part, so nested paths keep real "/" separators
+                // instead of being encoded as %2F inside a single URI variable.
+                .uri(b -> b.path("/repos/{owner}/{repo}/contents")
+                        .pathSegment(path.split("/"))
+                        .build(owner, repo))
+                .headers(h -> h.setBearerAuth(accessToken))
                 .retrieve()
                 .body(MAP);
         if (body == null) {
@@ -78,19 +95,9 @@ public class GithubApiClient {
             return null;
         }
         if ("base64".equals(String.valueOf(encoding))) {
-            String raw = String.valueOf(content).replaceAll("\\s", "");
+            String raw = String.valueOf(content).replaceAll("\s", "");
             return new String(Base64.getDecoder().decode(raw), StandardCharsets.UTF_8);
         }
         return String.valueOf(content);
-    }
-    
-    private RestClient client(String accessToken){
-          return restClientBuilder
-                .baseUrl(API_BASE)
-                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
-                .defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github+json")
-                .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
-                .defaultHeader(HttpHeaders.USER_AGENT, "DevPilot")
-                .build();
     }
 }
